@@ -1,0 +1,36 @@
+name: Customer analytics
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m unittest -v
+      - run: node test_dashboard.js
+      - run: git diff --exit-code -- docs
+      - name: Compare PostgreSQL with SQLite
+        env:
+          PGPASSWORD: local_ci_only
+        run: |
+          psql -h localhost -U postgres -f postgres.sql
+          python - <<'PY'
+          import csv
+          for name in ['cohorts.csv','segments.csv']:
+              def read(path):
+                  with open(path,encoding='utf-8-sig') as f:
+                      return sorted(csv.reader(f))
+              assert read('docs/'+name) == read('pg_'+name)
+          PY
